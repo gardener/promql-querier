@@ -33,9 +33,19 @@ interface QueryPanelProps {
   onRemove?: () => void;
 }
 
+// RangeResult pairs the matrix series with the grid they were queried over, so
+// the Graph can lay them out on the same start/end/step the query used rather
+// than inferring the axis from the data.
+interface RangeResult {
+  series: SampleStream[];
+  start: number;
+  end: number;
+  step: number;
+}
+
 export function QueryPanel({ panel, onChange, onExecute, onRemove }: QueryPanelProps) {
   const [data, setData] = useState<QueryData | null>(null);
-  const [series, setSeries] = useState<SampleStream[] | null>(null);
+  const [range, setRange] = useState<RangeResult | null>(null);
   const [plan, setPlan] = useState<PlanDescription | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +65,7 @@ export function QueryPanel({ panel, onChange, onExecute, onRemove }: QueryPanelP
 
   function clearResults() {
     setData(null);
-    setSeries(null);
+    setRange(null);
     setPlan(null);
     setWarnings([]);
   }
@@ -63,7 +73,7 @@ export function QueryPanel({ panel, onChange, onExecute, onRemove }: QueryPanelP
   async function runInstant(expr: string) {
     const result = await instantQuery(expr, panel.time.trim() || undefined);
     setData(result.data);
-    setSeries(null);
+    setRange(null);
     setPlan(null);
     setWarnings(result.warnings);
   }
@@ -92,7 +102,7 @@ export function QueryPanel({ panel, onChange, onExecute, onRemove }: QueryPanelP
     if (result.data.resultType !== "matrix") {
       throw new Error(`range query returned ${result.data.resultType}, expected matrix`);
     }
-    setSeries(result.data.result);
+    setRange({ series: result.data.result, start, end, step });
     setData(null);
     setPlan(null);
     setWarnings(result.warnings);
@@ -101,7 +111,7 @@ export function QueryPanel({ panel, onChange, onExecute, onRemove }: QueryPanelP
   function showPlanResult(result: PlanDescription) {
     setPlan(result);
     setData(null);
-    setSeries(null);
+    setRange(null);
     setWarnings([]);
   }
 
@@ -232,7 +242,15 @@ export function QueryPanel({ panel, onChange, onExecute, onRemove }: QueryPanelP
         {panel.type === "instant" && data && <ResultTable data={data} />}
         {panel.type === "range" && (
           <div style={{ width: "100%" }}>
-            {series && <Graph series={series} stacked={panel.stacked} />}
+            {range && (
+              <Graph
+                series={range.series}
+                start={range.start}
+                end={range.end}
+                step={range.step}
+                stacked={panel.stacked}
+              />
+            )}
           </div>
         )}
       </Stack>
