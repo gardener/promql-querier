@@ -1,0 +1,23 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: [
+    'config:recommended',
+    'helpers:pinGitHubActionDigestsToSemver',
+    ':semanticCommitsDisabled',
+    'schedule:weekly',
+  ],
+  labels: ['kind/task'],
+  postUpdateOptions: ['gomodTidy'],
+  prFooter: '**Release note**:\n```other dependency\nNONE\n```',
+  rebaseWhen: 'conflicted',
+  separateMinorPatch: true,
+  packageRules: [
+    {
+      description: 'Do not bump the go directive to new Go toolchain patch versions.',
+      matchManagers: ['gomod'],
+      matchPackageNames: ['go'],
+      matchUpdateTypes: ['patch'],
+      enabled: false,
+    },
+  ],
+}
