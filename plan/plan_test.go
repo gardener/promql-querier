@@ -20,8 +20,8 @@ func TestDescriptionJSONRoundTrip(t *testing.T) {
 		IsRange: false,
 		Partitions: []PartitionDescription{
 			{
-				Expr:           `count by (env) (foo)[10m:]`,
-				DownstreamExpr: `count(foo)[10m:]`,
+				Expr:           `count by (env) (foo)[10m:1m]`,
+				DownstreamExpr: `count(foo)[10m:1m]`,
 				Downstreams:    []string{"http://prod:9090"},
 				IsRange:        false,
 				Time:           end,
@@ -46,8 +46,8 @@ func TestDescriptionJSONRoundTrip(t *testing.T) {
 	require.Len(t, partitions, 1)
 
 	part := partitions[0].(map[string]any)
-	require.Equal(t, `count by (env) (foo)[10m:]`, part["expr"])
-	require.Equal(t, `count(foo)[10m:]`, part["downstream_expr"])
+	require.Equal(t, `count by (env) (foo)[10m:1m]`, part["expr"])
+	require.Equal(t, `count(foo)[10m:1m]`, part["downstream_expr"])
 	require.Equal(t, []any{"http://prod:9090"}, part["downstreams"])
 	require.EqualValues(t, 120*time.Second, part["step"], "step should encode as integer nanoseconds")
 	require.Equal(t, "1970-01-01T00:05:00Z", part["time"], "time should encode as RFC3339")
@@ -720,13 +720,13 @@ func TestPlanRange(t *testing.T) {
 		wantPartitions []PartitionDescription
 	}{
 		{
-			name:      "subquery with omitted step becomes instant with widened window, step left omitted",
+			name:      "subquery with omitted step becomes instant with widened window",
 			input:     `rate(count(foo)[5m:])`,
-			wantLocal: `rate(sum({__partition_idx__="0"})[5m:])`,
+			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m])`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo)[10m:]`,
-					DownstreamExpr: `count(foo)[10m:]`,
+					Expr:           `count by (env) (foo)[10m:1m]`,
+					DownstreamExpr: `count(foo)[10m:1m]`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
@@ -766,11 +766,11 @@ func TestPlanRange(t *testing.T) {
 		{
 			name:      "virtual label matcher narrows routing and is stripped from the downstream form",
 			input:     `rate(count(foo{env="prod"})[5m:])`,
-			wantLocal: `rate(sum({__partition_idx__="0"})[5m:])`,
+			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m])`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo{env="prod"})[10m:]`,
-					DownstreamExpr: `count(foo)[10m:]`,
+					Expr:           `count by (env) (foo{env="prod"})[10m:1m]`,
+					DownstreamExpr: `count(foo)[10m:1m]`,
 					Downstreams:    []string{"http://prod:9090"},
 					IsRange:        false,
 					Time:           end,
@@ -783,8 +783,8 @@ func TestPlanRange(t *testing.T) {
 			wantLocal: `label_replace(absent({__partition_idx__="0"}), "__partition_idx__", "", "", "")`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `group by (env) (present_over_time(rate(up[5m])[1h:]))`,
-					DownstreamExpr: `group(present_over_time(rate(up[5m])[1h:]))`,
+					Expr:           `group by (env) (present_over_time(rate(up[5m])[1h:1m]))`,
+					DownstreamExpr: `group(present_over_time(rate(up[5m])[1h:1m]))`,
 					Downstreams:    downstreams,
 					IsRange:        true,
 					Start:          start,
@@ -796,18 +796,18 @@ func TestPlanRange(t *testing.T) {
 		{
 			name:      "avg under a subquery decomposes into two instant partitions",
 			input:     `sum_over_time(avg(rate(up[5m]))[10m:])`,
-			wantLocal: `sum_over_time((sum({__partition_idx__="0"}) / sum({__partition_idx__="1"}))[10m:])`,
+			wantLocal: `sum_over_time((sum({__partition_idx__="0"}) / sum({__partition_idx__="1"}))[10m:1m])`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `sum by (env) (rate(up[5m]))[15m:]`,
-					DownstreamExpr: `sum(rate(up[5m]))[15m:]`,
+					Expr:           `sum by (env) (rate(up[5m]))[15m:1m]`,
+					DownstreamExpr: `sum(rate(up[5m]))[15m:1m]`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
 				},
 				{
-					Expr:           `count by (env) (rate(up[5m]))[15m:]`,
-					DownstreamExpr: `count(rate(up[5m]))[15m:]`,
+					Expr:           `count by (env) (rate(up[5m]))[15m:1m]`,
+					DownstreamExpr: `count(rate(up[5m]))[15m:1m]`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
@@ -817,11 +817,11 @@ func TestPlanRange(t *testing.T) {
 		{
 			name:      "offset on a subquery is preserved through the widened window",
 			input:     `rate(count(foo)[5m:] offset 1d)`,
-			wantLocal: `rate(sum({__partition_idx__="0"})[5m:] offset 1d)`,
+			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m] offset 1d)`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo)[10m:] offset 1d`,
-					DownstreamExpr: `count(foo)[10m:] offset 1d`,
+					Expr:           `count by (env) (foo)[10m:1m] offset 1d`,
+					DownstreamExpr: `count(foo)[10m:1m] offset 1d`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
@@ -831,11 +831,11 @@ func TestPlanRange(t *testing.T) {
 		{
 			name:      "absolute @ modifier on a subquery is preserved",
 			input:     `rate(count(foo)[5m:] @ 1600000000)`,
-			wantLocal: `rate(sum({__partition_idx__="0"})[5m:] @ 1600000000.000)`,
+			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m] @ 1600000000.000)`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo)[10m:] @ 1600000000.000`,
-					DownstreamExpr: `count(foo)[10m:] @ 1600000000.000`,
+					Expr:           `count by (env) (foo)[10m:1m] @ 1600000000.000`,
+					DownstreamExpr: `count(foo)[10m:1m] @ 1600000000.000`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
@@ -845,11 +845,11 @@ func TestPlanRange(t *testing.T) {
 		{
 			name:      "@ start() on a subquery is preserved",
 			input:     `rate(count(foo)[5m:] @ start())`,
-			wantLocal: `rate(sum({__partition_idx__="0"})[5m:] @ start())`,
+			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m] @ start())`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo)[10m:] @ start()`,
-					DownstreamExpr: `count(foo)[10m:] @ start()`,
+					Expr:           `count by (env) (foo)[10m:1m] @ start()`,
+					DownstreamExpr: `count(foo)[10m:1m] @ start()`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
@@ -859,11 +859,11 @@ func TestPlanRange(t *testing.T) {
 		{
 			name:      "@ end() on a subquery is preserved",
 			input:     `rate(count(foo)[5m:] @ end())`,
-			wantLocal: `rate(sum({__partition_idx__="0"})[5m:] @ end())`,
+			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m] @ end())`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo)[10m:] @ end()`,
-					DownstreamExpr: `count(foo)[10m:] @ end()`,
+					Expr:           `count by (env) (foo)[10m:1m] @ end()`,
+					DownstreamExpr: `count(foo)[10m:1m] @ end()`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
