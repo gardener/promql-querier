@@ -236,11 +236,11 @@ func TestPlanInstant(t *testing.T) {
 		{
 			name:      "at modifier on a matrix selector is preserved locally",
 			input:     `up[5m] @ end()`,
-			wantLocal: `{__partition_idx__="0"}[5m] @ end()`,
+			wantLocal: `{__partition_idx__="0"}[5m] @ 0.000`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `up[5m] @ end()`,
-					DownstreamExpr: `up[5m] @ end()`,
+					Expr:           `up[5m] @ 0.000`,
+					DownstreamExpr: `up[5m] @ 0.000`,
 					Downstreams:    []string{"http://prod:9090", "http://staging:9090"},
 					IsRange:        false,
 					Time:           time.Unix(0, 0),
@@ -281,8 +281,8 @@ func TestPlanInstant(t *testing.T) {
 			wantLocal: `{__partition_idx__="0"}`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `up @ end()`,
-					DownstreamExpr: `up @ end()`,
+					Expr:           `up @ 0.000`,
+					DownstreamExpr: `up @ 0.000`,
 					Downstreams:    []string{"http://prod:9090", "http://staging:9090"},
 					IsRange:        false,
 					Time:           time.Unix(0, 0),
@@ -306,11 +306,11 @@ func TestPlanInstant(t *testing.T) {
 		{
 			name:      "at modifier on a subquery is preserved locally",
 			input:     `up[5m:30s] @ end()`,
-			wantLocal: `{__partition_idx__="0"}[5m:30s] @ end()`,
+			wantLocal: `{__partition_idx__="0"}[5m:30s] @ 0.000`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `up[5m:30s] @ end()`,
-					DownstreamExpr: `up[5m:30s] @ end()`,
+					Expr:           `up[5m:30s] @ 0.000`,
+					DownstreamExpr: `up[5m:30s] @ 0.000`,
 					Downstreams:    []string{"http://prod:9090", "http://staging:9090"},
 					IsRange:        false,
 					Time:           time.Unix(0, 0),
@@ -843,13 +843,13 @@ func TestPlanRange(t *testing.T) {
 			},
 		},
 		{
-			name:      "@ start() on a subquery is preserved",
+			name:      "@ start() on a subquery resolves to the absolute range start",
 			input:     `rate(count(foo)[5m:] @ start())`,
-			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m] @ start())`,
+			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m] @ 100.000)`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo)[10m:1m] @ start()`,
-					DownstreamExpr: `count(foo)[10m:1m] @ start()`,
+					Expr:           `count by (env) (foo)[10m:1m] @ 100.000`,
+					DownstreamExpr: `count(foo)[10m:1m] @ 100.000`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
@@ -857,16 +857,80 @@ func TestPlanRange(t *testing.T) {
 			},
 		},
 		{
-			name:      "@ end() on a subquery is preserved",
+			name:      "@ end() on a subquery resolves to the absolute range end",
 			input:     `rate(count(foo)[5m:] @ end())`,
-			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m] @ end())`,
+			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m] @ 400.000)`,
 			wantPartitions: []PartitionDescription{
 				{
-					Expr:           `count by (env) (foo)[10m:1m] @ end()`,
-					DownstreamExpr: `count(foo)[10m:1m] @ end()`,
+					Expr:           `count by (env) (foo)[10m:1m] @ 400.000`,
+					DownstreamExpr: `count(foo)[10m:1m] @ 400.000`,
 					Downstreams:    downstreams,
 					IsRange:        false,
 					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "step() inside a subquery folds into the range step",
+			input:     `rate(count(foo - step())[5m:])`,
+			wantLocal: `rate(sum({__partition_idx__="0"})[5m:1m])`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `count by (env) (foo - 120)[10m:1m]`,
+					DownstreamExpr: `count(foo - 120)[10m:1m]`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
+			name:           "a query that is only a time function folds into a literal",
+			input:          `step()`,
+			wantLocal:      `120`,
+			wantPartitions: []PartitionDescription{},
+		},
+		{
+			name:      "duration expressions on a subquery are evaluated into plain durations",
+			input:     `max_over_time(sum(foo)[step()*3:step()])`,
+			wantLocal: `max_over_time(sum({__partition_idx__="0"})[6m:2m])`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `sum by (env) (foo)[11m:2m]`,
+					DownstreamExpr: `sum(foo)[11m:2m]`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "duration expressions on a matrix selector are evaluated into plain durations",
+			input:     `max_over_time(sum(rate(foo[step()*3]))[5m:1m])`,
+			wantLocal: `max_over_time(sum({__partition_idx__="0"})[5m:1m])`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `sum by (env) (rate(foo[6m]))[10m:1m]`,
+					DownstreamExpr: `sum(rate(foo[6m]))[10m:1m]`,
+					Downstreams:    downstreams,
+					IsRange:        false,
+					Time:           end,
+				},
+			},
+		},
+		{
+			name:      "duration expressions on a vector selector offset are evaluated into plain durations",
+			input:     `sum(foo offset (1h+1h))`,
+			wantLocal: `sum({__partition_idx__="0"})`,
+			wantPartitions: []PartitionDescription{
+				{
+					Expr:           `sum by (env) (foo offset 2h)`,
+					DownstreamExpr: `sum(foo offset 2h)`,
+					Downstreams:    downstreams,
+					IsRange:        true,
+					Start:          start,
+					End:            end,
+					Step:           step,
 				},
 			},
 		},
@@ -885,6 +949,14 @@ func TestPlanRange(t *testing.T) {
 			require.Equal(t, tc.wantPartitions, desc.Partitions)
 		})
 	}
+}
+
+func TestPlanRejectsInvalidDuration(t *testing.T) {
+	expr, err := NewParser().ParseExpr(`max_over_time(sum(foo)[1m-2m:])`)
+	require.NoError(t, err)
+
+	_, err = NewPlanner(nil, nil).PlanInstant(expr, time.Unix(400, 0))
+	require.EqualError(t, err, "23:28: duration must be greater than 0")
 }
 
 func TestPlanRangeRejectsRangeVectorResult(t *testing.T) {

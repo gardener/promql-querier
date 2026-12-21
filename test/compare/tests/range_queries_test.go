@@ -30,6 +30,13 @@ func TestRangeQueries(t *testing.T) {
 		{name: "end scalar builtin", query: `end() - container_memory_working_set_bytes`},
 		{name: "step scalar builtin", query: `container_memory_working_set_bytes * 0 + step()`},
 		{name: "range scalar builtin", query: `container_memory_working_set_bytes * 0 + range()`},
+		{name: "start pinned selector inside pushed down subquery", query: `max_over_time(sum(container_memory_working_set_bytes @ start())[5m:1m])`},
+		{name: "start pinned matrix inside pushed down subquery", query: `max_over_time(sum(rate(container_cpu_usage_seconds_total[5m] @ start()))[5m:1m])`},
+		{name: "step builtin inside pushed down subquery", query: `max_over_time(sum(container_memory_working_set_bytes * 0 + step())[5m:1m])`},
+		{name: "start builtin inside pushed down subquery", query: `max_over_time(sum(container_memory_working_set_bytes * 0 + start())[5m:1m])`},
+		{name: "step in matrix range inside pushed down subquery", query: `max_over_time(sum(rate(container_cpu_usage_seconds_total[step()*3]))[5m:1m])`},
+		{name: "step in subquery range of pushed down subquery", query: `max_over_time(sum(container_memory_working_set_bytes)[step()*3:])`},
+		{name: "step in subquery step of pushed down subquery", query: `max_over_time(sum(container_memory_working_set_bytes)[10m:step()])`},
 	}
 
 	for _, tc := range queries {

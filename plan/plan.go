@@ -106,9 +106,12 @@ func (p *Planner) build(expr parser.Expr, mode executionMode) (*Plan, error) {
 		return nil, err
 	}
 
-	preprocess(expr)
+	preprocessed, err := preprocess(expr, mode)
+	if err != nil {
+		return nil, err
+	}
 
-	annotated := annotate(expr, p.labels, p.labelNames)
+	annotated := annotate(preprocessed, p.labels, p.labelNames)
 	rewriteAggregations(annotated, p.labelNames)
 	rewriteAbsent(annotated, p.labelNames)
 

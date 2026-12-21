@@ -291,6 +291,15 @@ func (a *annotator) annotate(expr *parser.Expr, outerModifiers *modifiers) *anno
 		}
 		return &annotatedNode{annotation: ann, expr: expr, children: []*annotatedNode{inner}}
 
+	case *parser.StepInvariantExpr:
+		inner := a.annotate(&e.Expr, outerModifiers)
+		ann := annotation{
+			eligibility:    inner.eligibility,
+			downstreams:    inner.downstreams,
+			outerModifiers: outerModifiers,
+		}
+		return &annotatedNode{annotation: ann, expr: expr, children: []*annotatedNode{inner}}
+
 	case *parser.UnaryExpr:
 		inner := a.annotate(&e.Expr, outerModifiers)
 		ann := annotation{
