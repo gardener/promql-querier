@@ -98,14 +98,18 @@ func (an *annotatedNode) annotatedAggregationNode() *annotatedAggregationNode {
 	}
 }
 
-func annotate(expr parser.Expr, labelSets map[string]labels.LabelSet, labelNames labels.LabelNames) *annotatedNode {
+func annotate(expr parser.Expr, labelSets map[string]labels.LabelSet, labelNames labels.LabelNames) (*annotatedNode, error) {
 	ann := &annotator{labels: labelSets, labelNames: labelNames}
 	annotatedNode := ann.annotate(&expr, nil)
+	if ann.err != nil {
+		return nil, ann.err
+	}
+
 	if annotatedNode.canPushDown() {
 		annotatedNode.eligibility = verdict.pushDown
 	}
 
-	return annotatedNode
+	return annotatedNode, nil
 }
 
 func partition(annotatedNode *annotatedNode, labelNames labels.LabelNames, mode executionMode) (parser.Expr, []Partition) {
@@ -261,6 +265,13 @@ func emptyVectorSelector() *parser.VectorSelector {
 type annotator struct {
 	labels     map[string]labels.LabelSet
 	labelNames labels.LabelNames
+	err        error
+}
+
+func (a *annotator) fail(err error) {
+	if a.err == nil {
+		a.err = err
+	}
 }
 
 func (a *annotator) annotate(expr *parser.Expr, outerModifiers *modifiers) *annotatedNode {
@@ -339,7 +350,8 @@ func (a *annotator) annotate(expr *parser.Expr, outerModifiers *modifiers) *anno
 		return &annotatedNode{annotation: ann, expr: expr}
 	}
 
-	return nil
+	a.fail(fmt.Errorf("unsupported query node type %T", *expr))
+	return &annotatedNode{}
 }
 
 func (a *annotator) annotateAggregation(expr *parser.Expr, aggExpr *parser.AggregateExpr, outerModifiers *modifiers) *annotatedNode {
