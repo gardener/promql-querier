@@ -8,6 +8,7 @@ import "./graph.css";
 import { Text } from "@mantine/core";
 import type { SampleStream } from "../api/types";
 import { humanize, labelSetToString, metricNameOf } from "../lib/format";
+import { buildPlotData } from "../lib/plotData";
 
 const GRAPH_HEIGHT = 600;
 
@@ -47,8 +48,75 @@ const SERIES_COLORS = [
 
 interface GraphProps {
   series: SampleStream[];
+  start: number;
+  end: number;
+  step: number;
   stacked: boolean;
 }
+
+// onlyDrawPointsForDisconnectedSamplesFilter returns the indices of samples that
+// stand alone between two touching gaps, so uPlot draws a marker for an isolated
+// sample that would otherwise be an invisible zero-length line, while runs of
+// connected samples stay line-only. It reads uPlot's computed pixel gaps rather
+// than the raw data. Ported from the Prometheus UI:
+// https://github.com/prometheus/prometheus/blob/5d019888e9601caba65d8efb89cc7d3938940b75/web/ui/mantine-ui/src/pages/query/uPlotChartHelpers.ts#L271
+const onlyDrawPointsForDisconnectedSamplesFilter = (
+  u: uPlot,
+  seriesIdx: number,
+  show: boolean,
+  gaps?: null | number[][],
+): number[] | null => {
+  const filtered: number[] = [];
+
+  const series = u.series[seriesIdx];
+
+  if (!show && gaps && gaps.length) {
+    const [firstIdx, lastIdx] = series.idxs!;
+    const xData = u.data[0];
+    const yData = u.data[seriesIdx];
+    const firstPos = Math.round(u.valToPos(xData[firstIdx], "x", true));
+    const lastPos = Math.round(u.valToPos(xData[lastIdx], "x", true));
+
+    if (gaps[0][0] === firstPos) {
+      filtered.push(firstIdx);
+    }
+
+    // Show single points between consecutive gaps that share an end and start.
+    for (let i = 0; i < gaps.length; i++) {
+      const thisGap = gaps[i];
+      const nextGap = gaps[i + 1];
+
+      if (nextGap && thisGap[1] === nextGap[0]) {
+        // Approximate when data density is > 1pt/px, since gap start and end
+        // pixels are rounded.
+        let approxIdx = u.posToIdx(thisGap[1], true);
+
+        if (yData[approxIdx] == null) {
+          // Scan left and right alternating to find the closest index with a
+          // non-null value.
+          for (let j = 1; j < 100; j++) {
+            if (yData[approxIdx + j] != null) {
+              approxIdx += j;
+              break;
+            }
+            if (yData[approxIdx - j] != null) {
+              approxIdx -= j;
+              break;
+            }
+          }
+        }
+
+        filtered.push(approxIdx);
+      }
+    }
+
+    if (gaps[gaps.length - 1][1] === lastPos) {
+      filtered.push(lastIdx);
+    }
+  }
+
+  return filtered.length ? filtered : null;
+};
 
 // formatUTC renders a unix-seconds timestamp as an ISO-like UTC string
 // (YYYY-MM-DD HH:MM:SS UTC), so graph readouts never depend on the viewer's
@@ -56,28 +124,6 @@ interface GraphProps {
 function formatUTC(unixSeconds: number): string {
   const iso = new Date(unixSeconds * 1000).toISOString();
   return `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC`;
-}
-
-// buildPlotData turns matrix into uPlot's column-oriented layout: a shared,
-// sorted timestamp axis plus one aligned value column per series.
-function buildPlotData(series: SampleStream[]): uPlot.AlignedData {
-  const timestamps = new Set<number>();
-  for (const s of series) {
-    for (const [t] of s.values) {
-      timestamps.add(t);
-    }
-  }
-  const xs = Array.from(timestamps).sort((a, b) => a - b);
-  const xIndex = new Map(xs.map((t, i) => [t, i]));
-  const columns: (number | null)[][] = [xs];
-  for (const s of series) {
-    const col: (number | null)[] = new Array(xs.length).fill(null);
-    for (const [t, v] of s.values) {
-      col[xIndex.get(t)!] = parseFloat(v);
-    }
-    columns.push(col);
-  }
-  return columns as uPlot.AlignedData;
 }
 
 // tooltipPlugin renders a floating popup that tracks the cursor and shows the
@@ -270,7 +316,7 @@ function buildOptions(
       stroke: color,
       fill: stacked ? color + "40" : undefined,
       width: 1.5,
-      points: { show: false },
+      points: { show: false, filter: onlyDrawPointsForDisconnectedSamplesFilter, size: 5 },
     });
   });
 
@@ -318,7 +364,7 @@ function buildOptions(
   };
 }
 
-export function Graph({ series, stacked }: GraphProps) {
+export function Graph({ series, start, end, step, stacked }: GraphProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -326,7 +372,7 @@ export function Graph({ series, stacked }: GraphProps) {
     if (!container || series.length === 0) {
       return;
     }
-    const rawData = buildPlotData(series);
+    const rawData = buildPlotData(series, start, end, step);
     const plotData = stacked ? stackData(rawData, () => false) : rawData;
     const plot = new uPlot(
       buildOptions(series, container.clientWidth, stacked, rawData),
@@ -341,7 +387,7 @@ export function Graph({ series, stacked }: GraphProps) {
       observer.disconnect();
       plot.destroy();
     };
-  }, [series, stacked]);
+  }, [series, start, end, step, stacked]);
 
   if (series.length === 0) {
     return (
