@@ -76,7 +76,8 @@ func TestRewriteAggregations(t *testing.T) {
 			expr, err := NewParser().ParseExpr(tc.input)
 			require.NoError(t, err)
 
-			node := annotate(expr, labelSets, labelNames)
+			node, err := annotate(expr, labelSets, labelNames)
+			require.NoError(t, err)
 			rewriteAggregations(node, labelNames)
 
 			require.Equal(t, tc.want, (*node.expr).String())
@@ -159,7 +160,8 @@ func TestRewriteAbsent(t *testing.T) {
 			expr, err := NewParser().ParseExpr(tc.input)
 			require.NoError(t, err)
 
-			node := annotate(expr, labelSets, labelNames)
+			node, err := annotate(expr, labelSets, labelNames)
+			require.NoError(t, err)
 			rewriteAggregations(node, labelNames)
 			rewriteAbsent(node, labelNames)
 

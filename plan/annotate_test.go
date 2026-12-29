@@ -5,7 +5,9 @@ package plan
 
 import (
 	"testing"
+	"time"
 
+	"github.com/prometheus/prometheus/promql/parser"
 	"github.com/stretchr/testify/require"
 
 	"github.com/gardener/promql-querier/labels"
@@ -185,6 +187,38 @@ func TestResolveDownstreams(t *testing.T) {
 			} else {
 				require.Equal(t, tc.want, result)
 			}
+		})
+	}
+}
+
+func TestAnnotateRejectsUnknownNode(t *testing.T) {
+	type unknownExpr struct {
+		*parser.NumberLiteral
+	}
+
+	unknown := func() parser.Expr { return unknownExpr{&parser.NumberLiteral{Val: 1}} }
+	up := func() parser.Expr { return &parser.VectorSelector{Name: "up"} }
+
+	tests := []struct {
+		name string
+		expr parser.Expr
+	}{
+		{name: "root", expr: unknown()},
+		{name: "left side of a binary expression", expr: &parser.BinaryExpr{Op: parser.ADD, LHS: unknown(), RHS: up()}},
+		{name: "right side of a binary expression", expr: &parser.BinaryExpr{Op: parser.ADD, LHS: up(), RHS: unknown()}},
+		{name: "aggregation expression", expr: &parser.AggregateExpr{Op: parser.SUM, Expr: unknown()}},
+		{name: "aggregation parameter", expr: &parser.AggregateExpr{Op: parser.TOPK, Expr: up(), Param: unknown()}},
+		{name: "function argument", expr: &parser.Call{Func: parser.Functions["abs"], Args: parser.Expressions{unknown()}}},
+		{name: "parentheses", expr: &parser.ParenExpr{Expr: unknown()}},
+		{name: "unary expression", expr: &parser.UnaryExpr{Op: parser.SUB, Expr: unknown()}},
+		{name: "subquery body", expr: &parser.SubqueryExpr{Expr: unknown(), Range: 5 * time.Minute, Step: time.Minute}},
+		{name: "step invariant expression", expr: &parser.StepInvariantExpr{Expr: unknown()}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := annotate(tc.expr, nil, labels.NewLabelNames("env"))
+			require.EqualError(t, err, "unsupported query node type plan.unknownExpr")
 		})
 	}
 }
